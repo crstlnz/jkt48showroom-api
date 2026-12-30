@@ -26,6 +26,7 @@ startCron()
 
 if (!process.env.SECRET) throw new Error('No Secret Environtment!')
 if (!process.env.AUTH_SECRET) throw new Error('No Auth Secret Environtment!')
+if (!process.env.SR_ENCRYPTION_KEY) throw new Error('No SR Encryption Key Environment!')
 if (!process.env.SHOWROOM_API) throw new Error('Showroom API not provided!')
 
 app.get('/', c => c.json({

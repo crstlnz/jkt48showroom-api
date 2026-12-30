@@ -161,10 +161,13 @@ export function startRecentSitemapPrefetch() {
   if (prefetchStarted) return
   prefetchStarted = true
 
-  queueRecentSitemapRefresh(getYearsUntilCurrent()).catch(error => console.error('[Sitemap] Prefetch failed', error))
-
+  // Lazy-load sitemap years on demand to keep startup RAM & CPU low on minimal servers.
+  // Only refresh the current year periodically if it has already been cached.
   setInterval(() => {
-    queueRecentSitemapRefresh([getCurrentYear()]).catch(error => console.error('[Sitemap] Refresh failed', error))
+    const currentYear = getCurrentYear()
+    if (getRecentSitemapCache(currentYear)) {
+      queueRecentSitemapRefresh([currentYear]).catch(error => console.error('[Sitemap] Refresh failed', error))
+    }
   }, recentSitemapRefreshMs)
 }
 

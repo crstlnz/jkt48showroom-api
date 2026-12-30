@@ -33,6 +33,48 @@ export function decrypt(encrypted: string) {
   }
 }
 
+function getSREncryptionKey(): Buffer {
+  const rawKey = process.env.SR_ENCRYPTION_KEY
+  if (!rawKey) throw new Error('No SR Encryption Key Environment!')
+  return crypto.createHash('sha256').update(rawKey).digest()
+}
+
+export function encryptSecret(text: string): string {
+  const iv = crypto.randomBytes(12)
+  const key = getSREncryptionKey()
+  const cipher = crypto.createCipheriv('aes-256-gcm', new Uint8Array(key), new Uint8Array(iv))
+  const encrypted = Buffer.concat([
+    new Uint8Array(cipher.update(text, 'utf8')),
+    new Uint8Array(cipher.final()),
+  ])
+  const authTag = cipher.getAuthTag()
+  return `v1:${iv.toString('hex')}:${authTag.toString('hex')}:${encrypted.toString('hex')}`
+}
+
+export function decryptSecret(encrypted?: string | null): string | null {
+  if (!encrypted || typeof encrypted !== 'string') return null
+  try {
+    const parts = encrypted.split(':')
+    if (parts.length !== 4 || parts[0] !== 'v1') return null
+    const [, ivHex, tagHex, dataHex] = parts
+    const iv = Buffer.from(ivHex, 'hex')
+    const authTag = Buffer.from(tagHex, 'hex')
+    if (iv.length !== 12 || authTag.length !== 16) return null
+    const data = Buffer.from(dataHex, 'hex')
+    const key = getSREncryptionKey()
+    const decipher = crypto.createDecipheriv('aes-256-gcm', new Uint8Array(key), new Uint8Array(iv))
+    decipher.setAuthTag(new Uint8Array(authTag))
+    const decrypted = Buffer.concat([
+      new Uint8Array(decipher.update(new Uint8Array(data))),
+      new Uint8Array(decipher.final()),
+    ])
+    return decrypted.toString('utf8')
+  }
+  catch {
+    return null
+  }
+}
+
 export function hashWithSecret(data: any, secretKey: string) {
   return crypto.createHmac('md5', secretKey).update(data).digest('hex')
 }

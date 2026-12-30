@@ -375,13 +375,23 @@ declare global {
     title: string
     image_url: string
     view_count: number
+    unique_view_count: number
     playback_url: string
-    status: string
+    status: 'live' | 'scheduled' | string
     room_identifier: string
     live_at: number
     end_at: number
     scheduled_at: number
     gift_icon_url: string
+    live_type?: 'personal' | 'idnliveplus' | string
+    idnliveplus?: {
+      liveroom_price: number
+      currency_code: string
+      audience_limit: number | null
+      description: string
+      exp: number
+    }
+    video_state?: unknown | null
     category: ICategory
     creator: ICreator
   }

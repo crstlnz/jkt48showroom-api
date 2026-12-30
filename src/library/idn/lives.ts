@@ -1,5 +1,7 @@
+import { randomUUID } from 'crypto'
 import dayjs from 'dayjs'
 import { ofetch } from 'ofetch'
+import { IDN_GUMLET_API_KEY } from '@/const'
 import IdolMember from '@/database/schema/48group/IdolMember'
 import { convertToMilliseconds } from '@/utils'
 import { generateUUID } from '@/utils/security'
@@ -61,10 +63,11 @@ export async function getIDNLives(): Promise<IDNLives[]> {
 const liveDetails = new Map<string, { chatRoomId?: string, liveType?: string }>()
 
 export async function fetchAllIDNLives(page = 1): Promise<IDNLiveAPI[]> { // mobile api
-  const res = await ofetch<IDNLivesMobileAPI<IDNLiveAPI[]>>(`https://mobile-api.idntimes.com/v3/livestreams?category=all&page=${page}&_=${new Date().getTime()}`, {
+  const res = await ofetch<IDNLivesMobileAPI<IDNLiveAPI[]>>(`https://api-gumlet.idn.app/api/v4/livestreams?category=all&page=${page}`, {
     headers: {
-      'Host': 'mobile-api.idntimes.com',
-      'x-api-key': '1ccc5bc4-8bb4-414c-b524-92d11a85a818',
+      'Host': 'api-gumlet.idn.app',
+      'x-api-key': IDN_GUMLET_API_KEY,
+      'X-Request-Id': randomUUID(),
       'User-Agent':
         'IDN/6.41.1 (com.idntimes.IDNTimes; build:745; iOS 17.2.1) Alamofire/5.1.0',
       'Connection': 'keep-alive',
@@ -73,11 +76,10 @@ export async function fetchAllIDNLives(page = 1): Promise<IDNLiveAPI[]> { // mob
     },
   })
   if (res?.data?.length) {
-    return [...res.data, ...await fetchAllIDNLives(page + 1)]
+    const liveOnly = res.data.filter(i => i.status === 'live')
+    return [...liveOnly, ...await fetchAllIDNLives(page + 1)]
   }
-  else {
-    return [...res.data]
-  }
+  return []
 }
 
 export async function newFetch(debug: boolean = false): Promise<IDNLives[]> {
@@ -110,7 +112,7 @@ export async function newFetch(debug: boolean = false): Promise<IDNLives[]> {
           const data = await ofetch<IDNLivesMobileAPI<IDNLiveDetailAPI>>(`https://api-gumlet.idn.app/api/v5/livestream/${live.slug}`, {
             headers: {
               'User-Agent': 'Android/14/SM-A528B/6.47.4',
-              'x-api-key': '123f4c4e-6ce1-404d-8786-d17e46d65b5c',
+              'x-api-key': IDN_GUMLET_API_KEY,
               'x-request-id': `${generateUUID()}_${new Date().getTime()}`,
             },
           })

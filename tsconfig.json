@@ -8,7 +8,8 @@
     "target": "ES2021",
     "lib": ["ES2021", "DOM"],
     "rootDir": "src",
-    "module": "commonjs",
+    "module": "esnext",
+    "moduleResolution": "bundler",
     "paths": {
       "@/*": ["./src/*"],
       "@utils/*": ["./src/utils/*"],

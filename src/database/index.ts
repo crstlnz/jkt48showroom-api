@@ -89,16 +89,20 @@ class DB {
   private constructor() {
     console.log('Construct DB')
     const isDev = process.env.NODE_ENV === 'development'
+    const poolOptions = {
+      maxPoolSize: Number(process.env.MONGO_MAX_POOL_SIZE ?? 5),
+      minPoolSize: 0,
+    }
     this.dc = isDev && global._clientDC ? global._clientDC : mongoose.connection
-    this.dcPromise = handleConnectionPromise((isDev && global._promiseDC) ? global._promiseDC : mongoose.connect(process.env.MONGODB_URI ?? ''))
+    this.dcPromise = handleConnectionPromise((isDev && global._promiseDC) ? global._promiseDC : mongoose.connect(process.env.MONGODB_URI ?? '', poolOptions))
 
-    this.jkt48 = (isDev && global._clientJKT48) ? global._clientJKT48 : mongoose.createConnection(process.env.MONGODB_URI_JKT48_SHOWROOM || '')
+    this.jkt48 = (isDev && global._clientJKT48) ? global._clientJKT48 : mongoose.createConnection(process.env.MONGODB_URI_JKT48_SHOWROOM || '', poolOptions)
     this.jkt48Promise = handleConnectionPromise((isDev && global._promiseJKT48) ? global._promiseJKT48 : this.jkt48.asPromise())
 
-    this.live = (isDev && global._clientLive) ? global._clientLive : mongoose.createConnection(process.env.MONGODB_URI_LIVE_DB || '')
+    this.live = (isDev && global._clientLive) ? global._clientLive : mongoose.createConnection(process.env.MONGODB_URI_LIVE_DB || '', poolOptions)
     this.livePromise = handleConnectionPromise((isDev && global._promiseLive) ? global._promiseLive : this.live.asPromise())
 
-    this.user = (isDev && global._clientUserDB) ? global._clientUserDB : mongoose.createConnection(process.env.MONGODB_URI_USER_DB || '')
+    this.user = (isDev && global._clientUserDB) ? global._clientUserDB : mongoose.createConnection(process.env.MONGODB_URI_USER_DB || '', poolOptions)
     this.userPromise = handleConnectionPromise((isDev && global._promiseUserDB) ? global._promiseUserDB : this.user.asPromise())
 
     this.dc.on('error', (error) => {

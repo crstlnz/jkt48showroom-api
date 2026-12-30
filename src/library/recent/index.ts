@@ -1,5 +1,4 @@
 import type { Context } from 'hono'
-import ShowroomLog from '@schema/showroom/ShowroomLog'
 import dayjs from 'dayjs'
 import Fuse from 'fuse.js'
 import config from '@/config'
@@ -133,7 +132,7 @@ export async function getRecents(c: Context): Promise<IApiRecents> {
       })
       .lean()
 
-    total = await ShowroomLog.countDocuments(options as any)
+    total = await LiveLog.countDocuments(options as any)
   }
 
   return {

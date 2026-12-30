@@ -30,25 +30,69 @@ export function getDateRange(_type: Stats.IDateRangeType): Stats.IDateRange {
   }
 }
 
+function parseSingleSetCookie(cookie: string): [string, ParsedCookie] | null {
+  const parts = cookie.trim().split(';')
+  const firstPart = parts[0]?.trim()
+  if (!firstPart) return null
+
+  const eqIndex = firstPart.indexOf('=')
+  if (eqIndex <= 0) return null
+
+  const name = firstPart.slice(0, eqIndex).trim()
+  const rawValue = firstPart.slice(eqIndex + 1).trim()
+  const attributes: { [key: string]: string } = {}
+
+  parts.slice(1).forEach((attr) => {
+    const trimmed = attr.trim()
+    if (!trimmed) return
+    const attrEq = trimmed.indexOf('=')
+    if (attrEq === -1) {
+      attributes[trimmed.toLowerCase()] = ''
+    }
+    else {
+      const attrName = trimmed.slice(0, attrEq).trim().toLowerCase()
+      const attrValue = trimmed.slice(attrEq + 1).trim()
+      attributes[attrName] = attrValue
+    }
+  })
+
+  let value = rawValue
+  try {
+    value = decodeURIComponent(rawValue)
+  }
+  catch {
+    value = rawValue
+  }
+
+  return [name, { value, attributes }]
+}
+
+export function parseSetCookieHeaders(headers: Headers): { [key: string]: ParsedCookie } {
+  const cookieObj: { [key: string]: ParsedCookie } = {}
+  const setCookies = typeof headers.getSetCookie === 'function'
+    ? headers.getSetCookie()
+    : (headers.get('Set-Cookie') ? [headers.get('Set-Cookie')!] : [])
+
+  for (const cookie of setCookies) {
+    const parsed = parseSingleSetCookie(cookie)
+    if (parsed) {
+      cookieObj[parsed[0]] = parsed[1]
+    }
+  }
+  return cookieObj
+}
+
 export function parseCookieString(cookieString: string): { [key: string]: ParsedCookie } {
   const cookieObj: { [key: string]: ParsedCookie } = {}
 
   if (cookieString) {
-    const cookies = cookieString.split(',')
+    // Split on commas that are NOT part of an Expires=Day, DD-Mon-YYYY date
+    const cookies = cookieString.split(/,(?=\s*[^;=,\s]+=)/)
 
     cookies.forEach((cookie) => {
-      const parts = cookie.trim().split(';')
-      const [name, value] = parts[0].trim().split('=')
-      const attributes: { [key: string]: string } = {}
-
-      parts.slice(1).forEach((attr) => {
-        const [attrName, attrValue] = attr.trim().split('=')
-        attributes[attrName.toLowerCase()] = attrValue
-      })
-
-      cookieObj[name] = {
-        value: decodeURIComponent(value),
-        attributes,
+      const parsed = parseSingleSetCookie(cookie)
+      if (parsed) {
+        cookieObj[parsed[0]] = parsed[1]
       }
     })
   }

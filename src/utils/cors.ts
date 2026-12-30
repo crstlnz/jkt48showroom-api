@@ -1,4 +1,5 @@
 import { cors } from 'hono/cors'
+import { createMiddleware } from 'hono/factory'
 
 interface CORSOptions {
   allowMethods?: string[]
@@ -31,23 +32,33 @@ export function useCORS(level: CorsLevel) {
     allowMethods: ['POST', 'GET', 'DELETE', 'PUT', 'PATCH', 'OPTIONS'],
   }
 
+  const selfCors = cors({
+    ...corsOptions,
+    credentials: true,
+    exposeHeaders: ['X-Access-Token', 'X-Refresh-Token', 'X-SR-Token'],
+    origin: (requestOrigin) => {
+      return isAllowed(requestOrigin) ? requestOrigin : defaultOrigin
+    },
+  })
+
   if (level === 'self') {
-    return cors({
-      ...corsOptions,
-      credentials: true,
-      exposeHeaders: ['X-Access-Token', 'X-Refresh-Token', 'X-SR-Token'],
-      origin: (requestOrigin) => {
-        return isAllowed(requestOrigin) ? requestOrigin : defaultOrigin
-      },
-    })
+    return selfCors
   }
-  else {
-    return cors({
-      ...corsOptions,
-      credentials: false,
-      origin: (requestOrigin) => {
-        return requestOrigin || defaultOrigin
-      },
-    })
-  }
+
+  const publicCors = cors({
+    ...corsOptions,
+    credentials: false,
+    origin: '*',
+  })
+
+  return createMiddleware(async (c, next) => {
+    const requestOrigin = c.req.header('origin')
+    if (requestOrigin && isAllowed(requestOrigin)) {
+      return await selfCors(c, next)
+    }
+    // Never reflect arbitrary origins with credentials/token expose headers
+    c.header('Access-Control-Allow-Credentials', undefined)
+    c.header('Access-Control-Expose-Headers', undefined)
+    return await publicCors(c, next)
+  })
 }

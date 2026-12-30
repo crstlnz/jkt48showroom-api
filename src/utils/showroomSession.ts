@@ -3,10 +3,19 @@ import type { ShowroomLogin } from '@/types/auth'
 import { createMiddleware } from 'hono/factory'
 import { sign, verify } from 'jsonwebtoken'
 import { ofetch } from 'ofetch'
-import { parseCookieString } from '.'
+import { parseSetCookieHeaders } from '.'
 import { createError } from './errorResponse'
-import { getShowroomSess, setShowroomSess, showroomTokenTime } from './security/cookies/showroomSess'
+import { decryptSecret, encryptSecret } from './security'
+import { deleteShowroomSess, getShowroomSess, setShowroomSess, showroomTokenTime } from './security/cookies/showroomSess'
 import { getDecodedToken } from './security/token'
+
+const SHOWROOM_TIMEOUT_MS = Number(process.env.SHOWROOM_TIMEOUT_MS ?? 10_000)
+
+interface EncryptedShowroomSessionToken {
+  sr_id_enc: string
+  csrf_token_enc: string
+  exp: number
+}
 
 function verifyShowroomSessionToken(token?: string | null): ShowroomLogin.Session | null {
   if (!token) {
@@ -14,30 +23,42 @@ function verifyShowroomSessionToken(token?: string | null): ShowroomLogin.Sessio
   }
 
   try {
-    const decoded = verify(token, process.env.SECRET!)
+    const decoded = verify(token, process.env.SECRET!, { algorithms: ['HS256'] }) as EncryptedShowroomSessionToken | string
     if (!decoded || typeof decoded === 'string' || !decoded.exp) {
       return null
     }
-    return decoded as ShowroomLogin.Session
+    const sr_id = decryptSecret(decoded.sr_id_enc)
+    const csrf_token = decryptSecret(decoded.csrf_token_enc)
+    if (!sr_id || !csrf_token) {
+      return null
+    }
+    return {
+      sr_id,
+      csrf_token,
+      exp: decoded.exp,
+    }
   }
   catch {
     return null
   }
 }
 
+export function clearShowroomSession(c: Context) {
+  deleteShowroomSess(c)
+}
+
 export async function createShowroomSession(c: Context): Promise<ShowroomLogin.Session> {
   const user = c.get('user') || getDecodedToken(c)
   let sr_id = user?.sr_id
-  const res = await ofetch(`${process.env.SHOWROOM_API}/api/csrf_token`, {
+  const res = await ofetch(`${process.env.PROXY_URL ?? ''}${process.env.SHOWROOM_API}/api/csrf_token`, {
+    timeout: SHOWROOM_TIMEOUT_MS,
     headers: {
       Cookie: sr_id ? `sr_id=${sr_id};` : '',
     },
     onResponse({ response }) {
-      if (!sr_id) {
-        const cookies = parseCookieString(response.headers.get('Set-Cookie') || '')
-        if (cookies.sr_id?.value) {
-          sr_id = cookies.sr_id?.value
-        }
+      const cookies = parseSetCookieHeaders(response.headers)
+      if (cookies.sr_id?.value) {
+        sr_id = cookies.sr_id.value
       }
     },
   })
@@ -53,10 +74,6 @@ export async function getShowroomSession(c: Context): Promise<{ session: Showroo
   let sess = verifyShowroomSessionToken(getShowroomSess(c))
   let setCookie = false
   const user = c.get('user')
-  // if (((!sess?.sr_id || !sess?.csrf_token) && !c.get('showroom_session'))) {
-  //   sess = await createShowroomSession(c).catch(() => null)
-  //   setCookie = true
-  // }
 
   const sr_id = sess?.sr_id || c.get('showroom_session')?.sr_id
   if ((user?.sr_id && user.sr_id !== sr_id) || (sr_id == null)) {
@@ -82,7 +99,11 @@ export function useShowroomSession() {
     const sess = await getShowroomSession(c)
     if (sess.setCookie) {
       const currentTime = Math.floor(Date.now() / 1000)
-      const sessToken = sign({ ...sess.session, exp: currentTime + showroomTokenTime }, process.env.SECRET!)
+      const sessToken = sign({
+        sr_id_enc: encryptSecret(sess.session.sr_id),
+        csrf_token_enc: encryptSecret(sess.session.csrf_token),
+        exp: currentTime + showroomTokenTime,
+      } satisfies EncryptedShowroomSessionToken, process.env.SECRET!)
       setShowroomSess(c, sessToken)
     }
     c.set('showroom_session', sess.session)

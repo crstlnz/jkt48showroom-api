@@ -11,9 +11,10 @@ interface ICacheOptions {
 class CacheManager {
   private cacheType: cacheType
   private cache: LocalCacheManager
-  private redis: RedisManager
+  private _redis: RedisManager | null = null
   private key?: string
   initType: cacheType
+
   /**
    * @param {ICacheOptions} [opts] - options for cache
    * @param {ICacheOptions} [opts.cacheType] - cacheType is type of the cache
@@ -21,10 +22,16 @@ class CacheManager {
    */
   constructor(opts?: ICacheOptions) {
     this.cache = new LocalCacheManager()
-    this.redis = new RedisManager()
     this.cacheType = opts?.cacheType ?? 'auto'
     this.initType = opts?.cacheType ?? 'auto'
     this.key = opts?.key
+  }
+
+  private get redis(): RedisManager {
+    if (!this._redis) {
+      this._redis = new RedisManager()
+    }
+    return this._redis
   }
 
   disableRedis(ms = 1800000) {
@@ -46,8 +53,9 @@ class CacheManager {
       }
     }
     else if (this.cacheType === 'auto') {
-      await this.redis.set(key, value, ms).catch()
+      await this.redis.set(key, value, ms).catch(() => null)
       this.cache.set(key, value, ms)
+      return
     }
     this.cache.set(key, value, ms)
   }
@@ -80,7 +88,9 @@ class CacheManager {
 
   async clear() {
     this.cache.clear()
-    await this.redis.clear()
+    if (this.cacheType !== 'local' && this._redis) {
+      await this._redis.clear()
+    }
   }
 
   async delete(key: number | string) {
@@ -104,7 +114,7 @@ class CacheManager {
     }
     else {
       const data = await fetchData()
-      this.set(key, data as object, ms)
+      void this.set(key, data as object, ms)
       return data
     }
   }

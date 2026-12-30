@@ -45,7 +45,7 @@ import { webhookUpdateLive } from './websocket'
 const app = new Hono()
 
 app.post('/update_lives', async (c) => {
-  const data = await c.req.json()
+  const data = await c.req.json<{ api_key?: string, lives?: unknown, group?: any }>()
   if (!data?.api_key || data.api_key !== process.env.API_KEY) throw new ApiError({ status: 401, message: 'Unauthorized!' })
   const lives = data?.lives
   const group = IdolGroupTypes.includes(data?.group) ? data?.group : undefined

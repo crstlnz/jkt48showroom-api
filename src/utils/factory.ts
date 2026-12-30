@@ -41,19 +41,18 @@ const defaultConfig = {
   checkSignature: false,
 }
 
-async function delayInvalidApiKey() {
-  await new Promise(resolve => setTimeout(resolve, 15_000))
-}
-
-function isValidApiKeyToken(token?: string | null) {
-  if (!token) return false
-  const jwtSecret = process.env.JWT_SECRET
-  if (!jwtSecret) return false
-  return isJWTValid(token, jwtSecret)
-}
-
-const nonceMap = new Set()
+const nonceMap = new Map<string, number>()
 const SIGNATURE_TTL_SECONDS = 240
+const NONCE_MAP_MAX_SIZE = 5000
+let lastNonceCleanupAt = 0
+
+function cleanupExpiredNonces(nowMs: number, force = false) {
+  if (!force && nowMs - lastNonceCleanupAt < 60_000) return
+  lastNonceCleanupAt = nowMs
+  for (const [nonce, expiresAt] of nonceMap) {
+    if (expiresAt <= nowMs) nonceMap.delete(nonce)
+  }
+}
 
 function getAllowedOrigins() {
   return (process.env.SECONDARY_ORIGINS ?? '')
@@ -102,8 +101,8 @@ export function handler(fetch: (c: Context) => Promise<any>, opts?: ((c: Context
 
     if (config.checkApiKey) {
       const incomingApiKey = c.req.header('x-api-key') || c.req.query('api_key')
-      if (!isValidApiKeyToken(incomingApiKey)) {
-        if (process.env.NODE_ENV !== 'development') await delayInvalidApiKey()
+      if (!isJWTValid(incomingApiKey ?? '', process.env.JWT_SECRET)) {
+        if (process.env.NODE_ENV !== 'development') throw unauthorized()
       }
     }
 
@@ -119,14 +118,21 @@ export function handler(fetch: (c: Context) => Promise<any>, opts?: ((c: Context
       if (!Number.isSafeInteger(timestampSeconds)) throw unauthorized()
       if (Math.abs(currentTimestampSeconds - timestampSeconds) > SIGNATURE_TTL_SECONDS) throw unauthorized()
 
-      if (nonceMap.has(nonce)) throw unauthorized()
+      const nowMs = Date.now()
+      cleanupExpiredNonces(nowMs)
+      const existingExpiry = nonceMap.get(nonce)
+      if (existingExpiry && existingExpiry > nowMs) throw unauthorized()
       if (!await verifySignature(`${nonce}.${timestamp}`, signature, source)) {
         throw unauthorized()
       }
-      nonceMap.add(nonce)
-      setTimeout(() => {
-        nonceMap.delete(nonce)
-      }, SIGNATURE_TTL_SECONDS * 1000)
+      if (nonceMap.size >= NONCE_MAP_MAX_SIZE) {
+        cleanupExpiredNonces(nowMs, true)
+        if (nonceMap.size >= NONCE_MAP_MAX_SIZE) {
+          const oldestKey = nonceMap.keys().next().value
+          if (oldestKey !== undefined) nonceMap.delete(oldestKey)
+        }
+      }
+      nonceMap.set(nonce, nowMs + SIGNATURE_TTL_SECONDS * 1000)
     }
 
     if (config.rateLimit && isTooManyRequest(c, config.rateLimit.maxRequest, config.rateLimit.limitTimeWindow)) {

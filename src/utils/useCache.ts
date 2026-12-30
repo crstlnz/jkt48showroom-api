@@ -1,6 +1,4 @@
 import type { Context } from 'hono'
-import type { ContentfulStatusCode } from 'hono/utils/http-status'
-import type { JSONValue } from 'hono/utils/types'
 import type { CacheOptions } from './factory'
 import dayjs from 'dayjs'
 import duration from 'dayjs/plugin/duration'
@@ -18,7 +16,31 @@ export function getDurationObject(opts: CacheOptions) {
   return duration
 }
 
-const bodyCache = new Map<string, any>()
+const bodyCache = new Map<string, { headers: { key: string, value: string }[], data: ArrayBuffer, expiresAt: number }>()
+const BODY_CACHE_MAX_SIZE = 100
+
+function getBodyCache(key: string) {
+  const entry = bodyCache.get(key)
+  if (!entry) return null
+  if (Date.now() >= entry.expiresAt) {
+    bodyCache.delete(key)
+    return null
+  }
+  bodyCache.delete(key)
+  bodyCache.set(key, entry)
+  return entry
+}
+
+function setBodyCache(key: string, value: { headers: { key: string, value: string }[], data: ArrayBuffer, expiresAt: number }) {
+  if (bodyCache.has(key)) {
+    bodyCache.delete(key)
+  }
+  else if (bodyCache.size >= BODY_CACHE_MAX_SIZE) {
+    const oldestKey = bodyCache.keys().next().value
+    if (oldestKey !== undefined) bodyCache.delete(oldestKey)
+  }
+  bodyCache.set(key, value)
+}
 
 export function useCache(cacheOpts?: ((c: Context) => CacheOptions) | CacheOptions) {
   return createMiddleware(async (c, next) => {
@@ -31,55 +53,54 @@ export function useCache(cacheOpts?: ((c: Context) => CacheOptions) | CacheOptio
     if (Number.isNaN(ms)) ms = 0
     if (ms === 0) return await next()
     const useJson = c.get('useJson')
-    const res = useJson ? await cache.get(cacheName) : bodyCache.get(cacheName)
-    if (res) {
-      if (useJson) {
+    if (useJson) {
+      const res = await cache.get(cacheName)
+      if (res) {
         return c.json(res)
-      }
-      else {
-        const headers = res.headers
-        for (const header of headers) {
-          c.header(header.key, header.value)
-        }
-        console.error(headers)
-        return c.body(res.data)
       }
     }
     else {
-      if (useJson) {
-        const oldJson = c.json
-        const newJson = (object: JSONValue, status?: ContentfulStatusCode | undefined, headers?: any | undefined) => {
-          if (status === undefined || status === 200) {
-            cache.set(cacheName, object as object, ms)
-          }
-          return oldJson(object as any, status, headers)
+      const res = getBodyCache(cacheName)
+      if (res) {
+        for (const header of res.headers) {
+          c.header(header.key, header.value)
         }
-        c.json = newJson as any
+        return c.body(res.data)
       }
-      else {
-        const oldBody = c.body
-        const newBody = (data: any | null, status?: ContentfulStatusCode | undefined, headers?: any | undefined) => {
-          if (status === undefined || status === 200) {
-            let headerArray = []
-            try {
-              headerArray = JSON.parse(c.get('custom_headers')) ?? []
-              for (const header of headerArray) {
-                c.header(header.key, header.value)
-              }
-            }
-            catch (e) {
-              console.error(e)
-            }
-            bodyCache.set(cacheName, {
-              headers: headerArray,
-              data,
-            })
-          }
-          return oldBody(data, status, headers)
+    }
+
+    await next()
+
+    if (!c.res || c.res.status !== 200) return
+
+    if (useJson) {
+      try {
+        const data = await c.res.clone().json()
+        if (data !== undefined) {
+          void cache.set(cacheName, data as object, ms)
         }
-        c.body = newBody as any
       }
-      await next()
+      catch {
+        // Ignore non-JSON responses
+      }
+    }
+    else {
+      let headerArray: { key: string, value: string }[] = []
+      try {
+        headerArray = JSON.parse(c.get('custom_headers')) ?? []
+        for (const header of headerArray) {
+          c.header(header.key, header.value)
+        }
+      }
+      catch {
+        headerArray = []
+      }
+      const data = await c.res.clone().arrayBuffer()
+      setBodyCache(cacheName, {
+        headers: headerArray,
+        data,
+        expiresAt: Date.now() + ms,
+      })
     }
   })
 }

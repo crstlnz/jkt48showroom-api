@@ -3,6 +3,7 @@ import dayjs from 'dayjs'
 import tz from 'dayjs/plugin/timezone'
 import utc from 'dayjs/plugin/utc'
 import { ofetch } from 'ofetch'
+import { IDN_GUMLET_API_KEY } from '@/const'
 import IdolMember from '@/database/schema/48group/IdolMember'
 import { sleep } from '@/utils'
 
@@ -33,9 +34,9 @@ function getShowroomFollower(room_id: number): Promise<ShowroomAPI.RoomProfile> 
 }
 
 function getIDNFollower(uuid: string): Promise<IDNLiveFollowAPI> {
-  return ofetch('https://mobile-api.idn.app/v3.1/profile/follow', {
+  return ofetch('https://api-gumlet.idn.app/api/v3.1/profile/follow', {
     headers: {
-      'x-api-key': '1ccc5bc4-8bb4-414c-b524-92d11a85a818',
+      'x-api-key': IDN_GUMLET_API_KEY,
       'x-request-id': randomUUID(),
       'User-Agent': 'Android/9/SM-S9260',
     },

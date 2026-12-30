@@ -1,6 +1,5 @@
 import type { Context } from 'hono'
 import cache from '@utils/cache'
-import { useShowroomSession } from '@utils/showroomSession'
 import { Hono } from 'hono'
 import { ofetch } from 'ofetch'
 import { useCORS } from '@/utils/cors'
@@ -23,7 +22,7 @@ async function showroomRequest(c: Context, url: string, ms = 60000, unique = fal
     return c.json(await fetch())
   }
 
-  c.header('Cache-Control', `max-age=${ms}, must-revalidate`)
+  c.header('Cache-Control', `max-age=${Math.floor(ms / 1000)}, must-revalidate`)
   const res = await cache.fetch(`${href}${unique ? user?.id || 0 : ''}`, fetch, ms)
   return c.json(res)
 }
@@ -31,7 +30,6 @@ async function showroomRequest(c: Context, url: string, ms = 60000, unique = fal
 app.use('*', useCORS('self'))
 
 app.use('*', checkToken(false))
-app.use('*', useShowroomSession())
 
 app.get('/user/profile', async (c) => {
   return showroomRequest(c, '/api/user/profile', 60000, true)

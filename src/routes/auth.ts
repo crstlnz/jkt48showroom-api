@@ -1,15 +1,20 @@
 import { Hono } from 'hono'
 import { login, logout } from '@/library/auth/login'
 import { useCORS } from '@/utils/cors'
-import { checkToken } from '@/utils/security/token'
+import { ApiError } from '@/utils/errorResponse'
+import { isTooManyRequest } from '@/utils/security/rateLimitter'
 import { useShowroomSession } from '@/utils/showroomSession'
 
 const app = new Hono()
-app.use('*', checkToken(false))
-app.use('*', useShowroomSession())
 app.use('*', useCORS('self'))
 
-app.post('/login', ...login())
-app.post('/logout', ...logout())
+app.post('/login', async (c, next) => {
+  if (isTooManyRequest(c, 10, 60 * 1000)) {
+    throw new ApiError({ status: 429, message: 'Too many login attempts!' })
+  }
+  return await next()
+}, useShowroomSession(), ...login())
+
+app.post('/logout', useShowroomSession(), ...logout())
 
 export default app

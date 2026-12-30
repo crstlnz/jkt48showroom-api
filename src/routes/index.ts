@@ -106,7 +106,7 @@ app.get('/showroom_competition_detail', useCORS('self'), ...handler(getCompetiti
 app.get('/showroom_competition_top_fans', useCORS('self'), ...handler(getCompetitionTopFans, { minutes: 10, useSingleProcess: true, checkApiKey: true, devCache: true }))
 app.get('/jkt48_youtube', ...handler(getJKT48YoutubeVideo, { minutes: 30, useRateLimit: true, devCache: true, useSingleProcess: true }))
 app.get('/member', ...handler(getMembers, { hours: 12 }))
-app.get('/member/:id', ...handler(c => getMemberDetails(c.req.param('id')), { minutes: 30, useRateLimit: true }))
+app.get('/member/:id', ...handler(c => getMemberDetails(c.req.param('id') ?? ''), { minutes: 30, useRateLimit: true }))
 
 app.get('/watch/:id', ...handler(getWatchData, { seconds: 4, useSingleProcess: true }))
 app.get('/watch/:id/idn', ...handler(getIDNLive, { seconds: 13, useSingleProcess: true }))
@@ -148,7 +148,7 @@ app.get('/now_live', ...handler(async (c) => {
   group = group === 'hinatazaka46' ? 'hinatazaka46' : 'jkt48'
   return {
     name: `${group}-nowlive${debug ?? ''}`,
-    seconds: debug ? 1000 * 60 * 5 : 3,
+    seconds: debug ? 300 : 3,
     useSingleProcess: !!debug,
     rateLimit: debug
       ? {
@@ -195,7 +195,7 @@ app.get('/jkt48event', ...handler(getJKT48Event, { minutes: 5 }))
 app.get('/jkt48event/:id', ...handler(getJKT48EventDetail, { minutes: 5 }))
 app.get('/setlist', ...handler(getSetlist, { days: 1 }))
 app.get('/news', ...handler(getNews, { minutes: 5 }))
-app.get('/news/:id', ...handler(c => getNewsDetail(c.req.param('id')), { days: 1 }))
+app.get('/news/:id', ...handler(c => getNewsDetail(c.req.param('id') ?? ''), { days: 1 }))
 app.get('/birthday', ...handler(getMemberBirthdays, { hours: 1 }))
 app.get('/48/member', ...handler(getMember48List, { days: 1 }))
 app.get('/profile', useShowroomSession(), ...handler(getProfile, (c) => {
@@ -210,8 +210,8 @@ app.get('/profile', useShowroomSession(), ...handler(getProfile, (c) => {
 app.get('/next_birthday', ...handler(nextBirthDay, { minutes: 30 }))
 app.get('/idn_lives', ...handler(() => fetchIDN(false), { seconds: 30, minutes: 1, useSingleProcess: true }))
 // TODO fix pagination
-app.get('/recent', ...handler(getRecents, { minutes: 4, useRateLimit: true, checkSignature: true }))
-app.get('/recent/:id', ...handler(getRecentDetails, { hours: 1, useRateLimit: true, checkSignature: true }))
+app.get('/recent', ...handler(getRecents, { minutes: 4, useRateLimit: true, checkSignature: true, rateLimit: { maxRequest: 60, limitTimeWindow: 60 * 1000 } }))
+app.get('/recent/:id', ...handler(getRecentDetails, { hours: 1, useRateLimit: true, checkSignature: true, rateLimit: { maxRequest: 60, limitTimeWindow: 60 * 1000 } }))
 app.get('/recent/:data_id/gifts', ...handler(getGifts, { days: 1 }))
 app.get('/recent/:data_id/stagelist', ...handler(getStageList, { days: 1 }))
 app.get('/client', ...handler(getClientInfo, {

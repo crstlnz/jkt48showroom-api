@@ -8,9 +8,22 @@ class Cache {
   private store = new Map<string, CacheItem<any>>()
   private flights = new Map<string, Promise<any>>() // untuk singleflight
   private defaultTTL: number
+  private maxSize: number
+  private lastCleanupAt = 0
 
-  constructor(ttlMs = 1000 * 60 * 60 * 3) {
+  constructor(ttlMs = 1000 * 60 * 60 * 3, maxSize = 200) {
     this.defaultTTL = ttlMs // default 3 jam
+    this.maxSize = maxSize
+  }
+
+  private cleanup(now: number): void {
+    if (now - this.lastCleanupAt < 60_000) return
+    this.lastCleanupAt = now
+    for (const [k, item] of this.store) {
+      if (now > item.expiresAt) {
+        this.store.delete(k)
+      }
+    }
   }
 
   get<T>(key: string): T | null {
@@ -20,11 +33,26 @@ class Cache {
       this.store.delete(key)
       return null
     }
+    this.store.delete(key)
+    this.store.set(key, item)
     return item.value
   }
 
   set<T>(key: string, value: T, ttl?: number): void {
-    const expiresAt = Date.now() + (ttl ?? this.defaultTTL)
+    const now = Date.now()
+    this.cleanup(now)
+
+    if (this.store.has(key)) {
+      this.store.delete(key)
+    }
+    else if (this.store.size >= this.maxSize) {
+      const oldestKey = this.store.keys().next().value
+      if (oldestKey !== undefined) {
+        this.store.delete(oldestKey)
+      }
+    }
+
+    const expiresAt = now + (ttl ?? this.defaultTTL)
     this.store.set(key, { value, expiresAt })
   }
 
