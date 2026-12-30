@@ -2,6 +2,7 @@ import type { Context } from 'hono'
 import type { Banner } from '@/database/schema/config/Banner'
 import { ZodError } from 'zod'
 import { GroupBannerModel, GroupBannersZod } from '@/database/schema/config/Banner'
+import { ApiError } from '@/utils/errorResponse'
 
 export async function updateBanner(c: Context) {
   const body = await c.req.json()
@@ -20,21 +21,10 @@ export async function updateBanner(c: Context) {
       const formatted = e.issues
         .map(err => `${err.path.join('.')}: ${err.message}`)
         .join(', ')
-      return {
-        status: 400,
-        message: formatted,
-      }
+      throw new ApiError({ status: 400, message: formatted })
     }
-    else {
-      return {
-        status: 400,
-        message: 'An error occured!',
-      }
-    }
+    throw new ApiError({ status: 400, message: 'An error occurred!' })
   }
-  // for (const banner of banners) {
-  //   await GroupBannerModel.updateOne({ group: banner.group }, { $set: { ...banner } }).lean()
-  // }
 }
 
 export async function getBanner() {
