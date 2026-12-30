@@ -8,6 +8,8 @@ import { ApiError, unauthorized } from './errorResponse'
 import { isJWTValid } from './security/jwt'
 import { isTooManyRequest } from './security/rateLimitter'
 import { verifySignature } from './security/signature'
+import { isValidTurnstileProof } from './security/turnstile'
+import { getIp } from './security'
 import { getDurationObject, useCache } from './useCache'
 import { useRateLimitSingleProcess } from './useSingleProcess'
 
@@ -24,6 +26,7 @@ export interface CacheOptions extends Utils.DurationUnits {
   cacheClientOnly?: boolean
   checkApiKey?: boolean
   checkSignature?: boolean
+  checkTurnstile?: boolean
   devCache?: boolean
   rateLimit?: { // rate limit by ip
     maxRequest: number
@@ -39,6 +42,7 @@ const defaultConfig = {
   checkApiKey: false,
   devCache: false,
   checkSignature: false,
+  checkTurnstile: false,
 }
 
 const nonceMap = new Map<string, number>()
@@ -103,6 +107,13 @@ export function handler(fetch: (c: Context) => Promise<any>, opts?: ((c: Context
       const incomingApiKey = c.req.header('x-api-key') || c.req.query('api_key')
       if (!isJWTValid(incomingApiKey ?? '', process.env.JWT_SECRET)) {
         if (process.env.NODE_ENV !== 'development') throw unauthorized()
+      }
+    }
+
+    if (config.checkTurnstile && process.env.TURNSTILE_ENFORCE === 'true' && !hasValidStaticApiKey(c)) {
+      const proofToken = c.req.header('x-turnstile-proof')
+      if (!isValidTurnstileProof(proofToken, getIp(c))) {
+        throw new ApiError({ status: 403, message: 'Turnstile verification required!' })
       }
     }
 

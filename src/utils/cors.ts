@@ -35,7 +35,7 @@ export function useCORS(level: CorsLevel) {
   const selfCors = cors({
     ...corsOptions,
     credentials: true,
-    exposeHeaders: ['X-Access-Token', 'X-Refresh-Token', 'X-SR-Token'],
+    exposeHeaders: ['X-Access-Token', 'X-Refresh-Token', 'X-SR-Token', 'X-Turnstile-Proof'],
     origin: (requestOrigin) => {
       return isAllowed(requestOrigin) ? requestOrigin : defaultOrigin
     },

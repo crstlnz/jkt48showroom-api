@@ -44,8 +44,10 @@ import { getIDNLive } from '@/library/watch/idn'
 import getWeekly from '@/library/weekly'
 import { cachedFetch } from '@/utils/cache/cachedFetch'
 import { useCORS } from '@/utils/cors'
+import { ApiError } from '@/utils/errorResponse'
 import { handler } from '@/utils/factory'
 import { getIp } from '@/utils/security'
+import { createTurnstileProofToken, TURNSTILE_PROOF_TTL_SECONDS, verifyTurnstileToken } from '@/utils/security/turnstile'
 import { useShowroomSession } from '@/utils/showroomSession'
 import admin from './admin'
 import auth from './auth'
@@ -117,6 +119,24 @@ app.use('/*', async (c, next) => {
   await dbConnect('all')
   await next()
 })
+
+app.post('/turnstile/verify', ...handler(async (c) => {
+  const body = await c.req.json<{ token?: unknown, action?: unknown }>().catch(() => ({} as { token?: unknown, action?: unknown }))
+  const token = body.token ?? c.req.header('x-turnstile-token')
+  const action = typeof body.action === 'string' ? body.action : undefined
+  const ip = getIp(c)
+  const check = await verifyTurnstileToken(token, ip, action)
+  if (!check.ok) {
+    throw new ApiError({ status: 403, message: 'Turnstile verification failed!' })
+  }
+  const proofToken = createTurnstileProofToken(ip)
+  c.header('X-Turnstile-Proof', proofToken)
+  return {
+    ok: true,
+    proof_token: proofToken,
+    expires_in: TURNSTILE_PROOF_TTL_SECONDS,
+  }
+}, { rateLimit: { maxRequest: 15, limitTimeWindow: 60 * 1000 }, useSingleProcess: false }))
 
 app.post('/beta', ...handler(async (c) => {
   const body = await c.req.json<{ fingerprint?: unknown, key?: unknown }>()
@@ -210,8 +230,8 @@ app.get('/profile', useShowroomSession(), ...handler(getProfile, (c) => {
 app.get('/next_birthday', ...handler(nextBirthDay, { minutes: 30 }))
 app.get('/idn_lives', ...handler(() => fetchIDN(false), { seconds: 30, minutes: 1, useSingleProcess: true }))
 // TODO fix pagination
-app.get('/recent', ...handler(getRecents, { minutes: 4, useRateLimit: true, checkSignature: true, rateLimit: { maxRequest: 60, limitTimeWindow: 60 * 1000 } }))
-app.get('/recent/:id', ...handler(getRecentDetails, { hours: 1, useRateLimit: true, checkSignature: true, rateLimit: { maxRequest: 60, limitTimeWindow: 60 * 1000 } }))
+app.get('/recent', ...handler(getRecents, { minutes: 4, useRateLimit: true, checkSignature: true, checkTurnstile: true, rateLimit: { maxRequest: 60, limitTimeWindow: 60 * 1000 } }))
+app.get('/recent/:id', ...handler(getRecentDetails, { hours: 1, useRateLimit: true, checkSignature: true, checkTurnstile: true, rateLimit: { maxRequest: 60, limitTimeWindow: 60 * 1000 } }))
 app.get('/recent/:data_id/gifts', ...handler(getGifts, { days: 1 }))
 app.get('/recent/:data_id/stagelist', ...handler(getStageList, { days: 1 }))
 app.get('/client', ...handler(getClientInfo, {
