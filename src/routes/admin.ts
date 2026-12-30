@@ -1,4 +1,6 @@
+import { randomBytes } from 'node:crypto'
 import { Hono } from 'hono'
+import { ApiKeyModel } from '@/database/schema/config/ApiKey'
 import { BetaKeyModel } from '@/database/schema/config/BetaKey'
 import { getBanner, updateBanner } from '@/library/admin/banner'
 import { addOrEditEvent } from '@/library/admin/event/add'
@@ -36,7 +38,8 @@ import cache from '@/utils/cache'
 import { useCORS } from '@/utils/cors'
 import { ApiError, notFound } from '@/utils/errorResponse'
 import { handler } from '@/utils/factory'
-import { checkAdmin } from '@/utils/security'
+import { checkAdmin, getIp } from '@/utils/security'
+import { flushApiKeyUsage, getApiKeyPrefix, hashApiKey, invalidateApiKeyCache, verifyApiKey } from '@/utils/security/apiKey'
 import { createJWT } from '@/utils/security/jwt'
 import { checkToken } from '@/utils/security/token'
 import { cache as wCache } from '../library/watch/index'
@@ -46,7 +49,7 @@ const app = new Hono()
 
 app.post('/update_lives', async (c) => {
   const data = await c.req.json<{ api_key?: string, lives?: unknown, group?: any }>()
-  if (!data?.api_key || data.api_key !== process.env.API_KEY) throw new ApiError({ status: 401, message: 'Unauthorized!' })
+  if (!data?.api_key || !await verifyApiKey(data.api_key, { path: c.req.path, ip: getIp(c) })) throw new ApiError({ status: 401, message: 'Unauthorized!' })
   const lives = data?.lives
   const group = IdolGroupTypes.includes(data?.group) ? data?.group : undefined
   console.log('Data group', group)
@@ -172,6 +175,63 @@ app.delete('/beta/:id', async (c) => {
   return c.json({ deleted: true })
 })
 
+app.get('/api_keys', async (c) => {
+  await flushApiKeyUsage()
+  const keys = await ApiKeyModel.find().select('-keyHash').sort({ createdAt: -1 }).lean()
+  return c.json(keys)
+})
+
+app.post('/api_keys', async (c) => {
+  const body = await c.req.json<{ name?: unknown, note?: unknown, expiresAt?: unknown }>()
+  const name = typeof body.name === 'string' ? body.name.trim() : ''
+  const note = typeof body.note === 'string' ? body.note.trim() : undefined
+  let expiresAt: Date | null = null
+  if (typeof body.expiresAt === 'string' && body.expiresAt.trim()) {
+    const parsed = new Date(body.expiresAt)
+    if (Number.isNaN(parsed.getTime()) || parsed <= new Date()) {
+      throw new ApiError({ status: 400, message: 'Invalid expiry date.' })
+    }
+    expiresAt = parsed
+  }
+  if (!name || name.length > 100 || (note && note.length > 300)) {
+    throw new ApiError({ status: 400, message: 'Invalid name or note.' })
+  }
+
+  const key = `sk_${randomBytes(24).toString('hex')}`
+  await ApiKeyModel.create({
+    keyHash: hashApiKey(key),
+    keyPrefix: getApiKeyPrefix(key),
+    name,
+    note: note || undefined,
+    expiresAt,
+    active: true,
+    usageCount: 0,
+  })
+  invalidateApiKeyCache()
+  return c.json({ key })
+})
+
+app.patch('/api_keys/:id', async (c) => {
+  const body = await c.req.json<{ active?: unknown }>()
+  if (typeof body.active !== 'boolean') {
+    throw new ApiError({ status: 400, message: 'Invalid active status.' })
+  }
+  const updated = await ApiKeyModel.findByIdAndUpdate(
+    c.req.param('id'),
+    { $set: { active: body.active } },
+    { new: true },
+  ).select('_id active').lean()
+  if (!updated) throw notFound()
+  invalidateApiKeyCache()
+  return c.json(updated)
+})
+
+app.delete('/api_keys/:id', async (c) => {
+  await ApiKeyModel.deleteOne({ _id: c.req.param('id') })
+  invalidateApiKeyCache()
+  return c.json({ deleted: true })
+})
+
 app.get('/banner', ...handler(getBanner))
 app.get('/missing_jikosokai', ...handler(getMissingJikosoukai))
 app.get('/missing_jkt48id', ...handler(getMissingJKT48ID))
@@ -223,6 +283,8 @@ app.post('/stats/rebuild', ...handler(rebuildStats))
 
 app.post('/clear_cache', async (c) => {
   await cache.clear()
+  await flushApiKeyUsage()
+  invalidateApiKeyCache()
   return c.json({
     code: 200,
     message: 'Success!',

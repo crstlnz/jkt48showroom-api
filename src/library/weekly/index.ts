@@ -1,5 +1,7 @@
 import type { Context } from 'hono'
 import { ApiError } from '@/utils/errorResponse'
+import { getIp } from '@/utils/security'
+import { verifyApiKey } from '@/utils/security/apiKey'
 import weeklyDuration from './type/duration'
 import weeklyFollower from './type/follower'
 import weeklyGifts from './type/gifts'
@@ -30,7 +32,7 @@ const formats: FormatType[] = ['raw', 'normal', 'extended']
 
 export default async function getWeekly(ctx: Context): Promise<WeeklyData> {
   const apiKey = ctx.req.query('api_key')
-  if (apiKey !== process.env.API_KEY) throw new ApiError({ status: 401, message: 'Unauthorized!' })
+  if (!await verifyApiKey(apiKey, { path: ctx.req.path, ip: getIp(ctx) })) throw new ApiError({ status: 401, message: 'Unauthorized!' })
 
   let format: FormatType = ctx.req.query('format') as FormatType
   if (!formats.includes(format as FormatType) || !format) {

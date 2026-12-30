@@ -5,11 +5,12 @@ import dayjs from 'dayjs'
 import defu from 'defu'
 import { createFactory } from 'hono/factory'
 import { ApiError, unauthorized } from './errorResponse'
+import { getIp } from './security'
+import { hasValidApiKey } from './security/apiKey'
 import { isJWTValid } from './security/jwt'
 import { isTooManyRequest } from './security/rateLimitter'
 import { verifySignature } from './security/signature'
 import { isValidTurnstileProof } from './security/turnstile'
-import { getIp } from './security'
 import { getDurationObject, useCache } from './useCache'
 import { useRateLimitSingleProcess } from './useSingleProcess'
 
@@ -85,14 +86,6 @@ function canBypassSignature(c: Context) {
   return !!origin && getAllowedOrigins().includes(origin)
 }
 
-function hasValidStaticApiKey(c: Context) {
-  const apiKey = process.env.API_KEY
-  if (!apiKey) return false
-
-  const incomingApiKey = c.req.header('x-api-key') || c.req.query('api_key')
-  return incomingApiKey === apiKey
-}
-
 export function handler(fetch: (c: Context) => Promise<any>, opts?: ((c: Context) => CacheOptions) | CacheOptions) {
   return createHandlers(createMiddleware(async (c, next) => {
     const config = defu(typeof opts === 'function' ? opts(c) : opts ?? {}, defaultConfig)
@@ -110,14 +103,14 @@ export function handler(fetch: (c: Context) => Promise<any>, opts?: ((c: Context
       }
     }
 
-    if (config.checkTurnstile && process.env.TURNSTILE_ENFORCE === 'true' && !hasValidStaticApiKey(c)) {
+    if (config.checkTurnstile && process.env.TURNSTILE_ENFORCE === 'true' && !await hasValidApiKey(c)) {
       const proofToken = c.req.header('x-turnstile-proof')
       if (!isValidTurnstileProof(proofToken, getIp(c))) {
         throw new ApiError({ status: 403, message: 'Turnstile verification required!' })
       }
     }
 
-    if (config.checkSignature && !canBypassSignature(c) && !hasValidStaticApiKey(c)) {
+    if (config.checkSignature && !canBypassSignature(c) && !await hasValidApiKey(c)) {
       const signature = c.req.header('x-signature')
       const nonce = c.req.header('x-nonce')
       const source = c.req.header('x-source')
