@@ -38,7 +38,7 @@ import cache from '@/utils/cache'
 import { useCORS } from '@/utils/cors'
 import { ApiError, notFound } from '@/utils/errorResponse'
 import { handler } from '@/utils/factory'
-import { checkAdmin, getIp } from '@/utils/security'
+import { checkAdmin, decryptSecret, encryptSecret, getIp } from '@/utils/security'
 import { flushApiKeyUsage, getApiKeyPrefix, hashApiKey, invalidateApiKeyCache, verifyApiKey } from '@/utils/security/apiKey'
 import { createJWT } from '@/utils/security/jwt'
 import { checkToken } from '@/utils/security/token'
@@ -178,7 +178,18 @@ app.delete('/beta/:id', async (c) => {
 app.get('/api_keys', async (c) => {
   await flushApiKeyUsage()
   const keys = await ApiKeyModel.find().select('-keyHash').sort({ createdAt: -1 }).lean()
-  return c.json(keys)
+  return c.json(keys.map(({ keyEncrypted, ...rest }) => ({
+    ...rest,
+    canCopy: Boolean(keyEncrypted),
+  })))
+})
+
+app.get('/api_keys/:id/reveal', async (c) => {
+  const doc = await ApiKeyModel.findById(c.req.param('id')).select('keyEncrypted').lean()
+  if (!doc) throw notFound()
+  const key = decryptSecret(doc.keyEncrypted)
+  if (!key) throw new ApiError({ status: 404, message: 'API key is not recoverable.' })
+  return c.json({ key })
 })
 
 app.post('/api_keys', async (c) => {
@@ -200,6 +211,7 @@ app.post('/api_keys', async (c) => {
   const key = `sk_${randomBytes(24).toString('hex')}`
   await ApiKeyModel.create({
     keyHash: hashApiKey(key),
+    keyEncrypted: encryptSecret(key),
     keyPrefix: getApiKeyPrefix(key),
     name,
     note: note || undefined,

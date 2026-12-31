@@ -4,6 +4,7 @@ import { liveDB } from '@/database'
 
 export interface ApiKey extends Document {
   keyHash: string
+  keyEncrypted?: string | null
   keyPrefix: string
   name: string
   active: boolean
@@ -18,6 +19,7 @@ export interface ApiKey extends Document {
 const ApiKeySchema = new Schema<ApiKey>(
   {
     keyHash: { type: String, required: true, unique: true, index: true },
+    keyEncrypted: { type: String, default: null },
     keyPrefix: { type: String, required: true, trim: true, maxlength: 16 },
     name: { type: String, required: true, trim: true, maxlength: 100 },
     active: { type: Boolean, required: true, default: true, index: true },
